@@ -1,0 +1,48 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Article {
+  id              Int                @id @default(autoincrement())
+  title           String
+  description     String
+  sourceUrl       String             @unique @map("source_url")
+  pubDate         DateTime           @default(now()) @map("pub_date")
+  rewriteArticles RewrittenArticle[]
+
+  @@map("articles")
+}
+
+enum Mood {
+  NEUTRAL
+  HAPPY
+  SAD
+  IRONIC
+  DRAMATIC
+}
+
+model RewrittenArticle {
+  id                   Int      @id @default(autoincrement())
+  articleId            Int      @map("article_id")
+  article              Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  mood                 Mood
+  rewrittenTitle       String   @map("rewritten_title")
+  rewrittenDescription String   @map("rewritten_description")
+  createdAt            DateTime @default(now()) @map("created_at")
+
+  // model
+  // promptVersion
+  // factCheckStatus
+
+  @@map("rewritten_articles")
+}
