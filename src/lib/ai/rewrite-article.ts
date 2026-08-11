@@ -6,11 +6,13 @@ import { validateRewriteFacts } from './validate-rewrite-facts';
 type RewriteArticleParams = {
     articleId: number;
     mood: Mood;
+    requestId?: string;
 };
 
 export async function rewriteArticle({
     articleId,
-    mood
+    mood,
+    requestId
 }: RewriteArticleParams) {
     const article = await prisma.article.findFirst({
         where: { id: articleId },
@@ -22,13 +24,27 @@ export async function rewriteArticle({
     }
 
     if (article.rewriteArticles.length > 0) {
+        console.info('[rewrite:cache-hit]', {
+            requestId,
+            articleId,
+            mood,
+            rewriteId: article.rewriteArticles[0].id
+        });
+
         return article.rewriteArticles[0];
     }
+
+    console.info('[rewrite:generate]', {
+        requestId,
+        articleId,
+        mood
+    });
 
     const aiResult = await rewriteWithOpenAI({
         mood,
         title: article.title,
-        content: article.description
+        content: article.description,
+        requestId
     });
 
     const factCheck = validateRewriteFacts({
@@ -36,8 +52,6 @@ export async function rewriteArticle({
         rewrittenContent: aiResult.rewrittenContent,
         facts: aiResult.protectedFacts
     });
-
-    console.log({ factCheck });
 
     const rewrite = await prisma.rewrittenArticle.create({
         data: {
@@ -50,6 +64,14 @@ export async function rewriteArticle({
             // factCheckStatus: factCheck.ok ? 'passed' : 'failed',
             // factCheckDetails: factCheck.missingFacts
         }
+    });
+
+    console.info('[rewrite:saved]', {
+        requestId,
+        articleId,
+        mood,
+        rewriteId: rewrite.id,
+        factCheckOk: factCheck.ok
     });
 
     return rewrite;

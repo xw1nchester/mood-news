@@ -7,13 +7,17 @@ type RewriteWithOpenAIParams = {
     mood: Mood;
     title: string;
     content: string;
+    requestId?: string;
 };
 
+// try/catch?
 export async function rewriteWithOpenAI({
     mood,
     title,
-    content
+    content,
+    requestId
 }: RewriteWithOpenAIParams) {
+    const startedAt = Date.now();
     const facts = extractProtectedFacts(`${title}\n${content}`);
 
     const prompt = buildRewritePrompt({
@@ -23,10 +27,10 @@ export async function rewriteWithOpenAI({
         facts
     });
 
-    // TODO use openrouter
-    const response = await openai.responses.create({
-        model: 'gpt-4.1-mini',
-        input: [
+    const completion = await openai.chat.completions.create({
+        // довести до ума
+        model: process.env.OPENROUTER_MODEL as string,
+        messages: [
             {
                 role: 'system',
                 content:
@@ -36,30 +40,21 @@ export async function rewriteWithOpenAI({
                 role: 'user',
                 content: prompt
             }
-        ],
-        text: {
-            format: {
-                type: 'json_schema',
-                name: 'news_rewrite',
-                strict: true,
-                schema: {
-                    type: 'object',
-                    additionalProperties: false,
-                    properties: {
-                        rewrittenTitle: {
-                            type: 'string'
-                        },
-                        rewrittenContent: {
-                            type: 'string'
-                        }
-                    },
-                    required: ['rewrittenTitle', 'rewrittenContent']
-                }
-            }
-        }
+        ]
     });
 
-    const outputText = response.output_text;
+    const outputText = completion.choices[0].message.content;
+
+    if (!outputText) {
+        throw new Error('Invalid model output');
+    }
+
+    console.info('[rewrite:ai-complete]', {
+        requestId,
+        mood,
+        durationMs: Date.now() - startedAt,
+        model: process.env.OPENROUTER_MODEL
+    });
 
     const parsed = JSON.parse(outputText) as {
         rewrittenTitle: string;

@@ -6,6 +6,8 @@ import { Mood } from '@/generated/prisma/enums';
 const moods = [Mood.NEUTRAL, Mood.HAPPY, Mood.SAD, Mood.IRONIC, Mood.DRAMATIC];
 
 export async function POST(req: NextRequest) {
+    const requestId = crypto.randomUUID();
+
     try {
         const body = await req.json();
 
@@ -26,16 +28,26 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        const rewrite = await rewriteArticle({
+        console.info('[rewrite:start]', {
+            requestId,
             articleId,
             mood
+        });
+
+        const rewrite = await rewriteArticle({
+            articleId,
+            mood,
+            requestId
         });
 
         return NextResponse.json({
             rewrite
         });
     } catch (error) {
-        console.error(error);
+        console.error('[rewrite:error]', {
+            requestId,
+            error
+        });
 
         return NextResponse.json(
             { error: 'Failed to rewrite article' },
