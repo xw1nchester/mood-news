@@ -1,22 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Mood, type Mood as MoodValue } from '@/generated/prisma/enums';
 import { prisma } from '@/src/lib/db/prisma';
+import { getSelectedMood } from '@/src/lib/mood';
 
 export const dynamic = 'force-dynamic';
 
-const moods = Object.values(Mood);
 
 type ArticleRouteContext = {
     params: Promise<{
         id: string;
     }>;
 };
-
-function getSelectedMood(mood: string | null): MoodValue {
-    return moods.includes(mood as MoodValue)
-        ? (mood as MoodValue)
-        : Mood.NEUTRAL;
-}
 
 export async function GET(request: NextRequest, context: ArticleRouteContext) {
     const { id } = await context.params;

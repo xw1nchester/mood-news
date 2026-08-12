@@ -1,12 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { rewriteArticle } from '@/src/lib/ai/rewrite-article';
 import { Mood } from '@/generated/prisma/enums';
+import { rewriteArticle } from '@/src/lib/ai/rewrite-article';
+import { checkRateLimit } from '@/src/lib/rate-limits';
 
 // TODO возможно как-то умнее можно валидировать переданный mood
 const moods = [Mood.NEUTRAL, Mood.HAPPY, Mood.SAD, Mood.IRONIC, Mood.DRAMATIC];
 
 export async function POST(req: NextRequest) {
     const requestId = crypto.randomUUID();
+    const ip =
+        req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ??
+        req.headers.get('x-real-ip') ??
+        'unknown';
+
+    const rateLimit = checkRateLimit(`rewrite:${ip}`, 10, 60_000);
+
+    if (!rateLimit.ok) {
+        return NextResponse.json(
+            { error: 'Too many rewrite requests' },
+            {
+                status: 429,
+                headers: {
+                    'Retry-After': String(
+                        Math.ceil((rateLimit.resetAt - Date.now()) / 1000)
+                    )
+                }
+            }
+        );
+    }
 
     try {
         const body = await req.json();

@@ -2,7 +2,7 @@
 
 # dependencies
 /node_modules
-/genetated
+/generated
 /.pnp
 .pnp.*
 .yarn/*

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { Mood, type Mood as MoodValue } from '@/generated/prisma/enums';
+import { getSelectedMood } from '@/src/lib/mood';
 import { ArticleRewritePanel } from './article-rewrite-panel';
 
 const moods = Object.values(Mood);
@@ -32,14 +33,6 @@ type ArticleDetailResponse = {
         }[];
     };
 };
-
-function getSelectedMood(mood: string | string[] | undefined): MoodValue {
-    const value = Array.isArray(mood) ? mood[0] : mood;
-
-    return moods.includes(value as MoodValue)
-        ? (value as MoodValue)
-        : Mood.NEUTRAL;
-}
 
 async function getArticle(articleId: number, mood: MoodValue) {
     const requestHeaders = await headers();

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 import { Fira_Sans } from "next/font/google";
+import type { ReactNode } from "react";
 import "./globals.css";
 
 const firaSans = Fira_Sans({

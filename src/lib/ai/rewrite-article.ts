@@ -1,3 +1,4 @@
+import { Prisma } from '@/generated/prisma/client';
 import { Mood } from '@/generated/prisma/enums';
 import { prisma } from '@/src/lib/db/prisma';
 import { rewriteWithOpenAI } from './rewrite-with-openai';
@@ -14,24 +15,32 @@ export async function rewriteArticle({
     mood,
     requestId
 }: RewriteArticleParams) {
-    const article = await prisma.article.findFirst({
-        where: { id: articleId },
-        include: { rewriteArticles: { where: { mood } } }
+    const cachedRewrite = await prisma.rewrittenArticle.findUnique({
+        where: {
+            articleId_mood: {
+                articleId,
+                mood
+            }
+        }
     });
 
-    if (!article) {
-        throw new Error('Article not found');
-    }
-
-    if (article.rewriteArticles.length > 0) {
+    if (cachedRewrite) {
         console.info('[rewrite:cache-hit]', {
             requestId,
             articleId,
             mood,
-            rewriteId: article.rewriteArticles[0].id
+            rewriteId: cachedRewrite.id
         });
 
-        return article.rewriteArticles[0];
+        return cachedRewrite;
+    }
+
+    const article = await prisma.article.findUnique({
+        where: { id: articleId }
+    });
+
+    if (!article) {
+        throw new Error('Article not found');
     }
 
     console.info('[rewrite:generate]', {
@@ -53,26 +62,64 @@ export async function rewriteArticle({
         facts: aiResult.protectedFacts
     });
 
-    const rewrite = await prisma.rewrittenArticle.create({
-        data: {
+    if (!factCheck.ok) {
+        console.warn('[rewrite:fact-check-failed]', {
+            requestId,
             articleId,
             mood,
-            rewrittenTitle: aiResult.rewrittenTitle,
-            rewrittenDescription: aiResult.rewrittenContent
-            // model: aiResult.model,
-            // promptVersion: 'v1',
-            // factCheckStatus: factCheck.ok ? 'passed' : 'failed',
-            // factCheckDetails: factCheck.missingFacts
+            missingFacts: factCheck.missingFacts
+        });
+    }
+
+    try {
+        const rewrite = await prisma.rewrittenArticle.create({
+            data: {
+                articleId,
+                mood,
+                rewrittenTitle: aiResult.rewrittenTitle,
+                rewrittenDescription: aiResult.rewrittenContent,
+                factCheckStatus: factCheck.ok ? 'passed' : 'failed',
+                factCheckDetails: factCheck.missingFacts
+                // model: aiResult.model,
+                // promptVersion: 'v1',
+            }
+        });
+
+        console.info('[rewrite:saved]', {
+            requestId,
+            articleId,
+            mood,
+            rewriteId: rewrite.id,
+            factCheckOk: factCheck.ok
+        });
+
+        return rewrite;
+    } catch (error) {
+        if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+        ) {
+            const rewrite = await prisma.rewrittenArticle.findUnique({
+                where: {
+                    articleId_mood: {
+                        articleId,
+                        mood
+                    }
+                }
+            });
+
+            if (rewrite) {
+                console.info('[rewrite:cache-race-hit]', {
+                    requestId,
+                    articleId,
+                    mood,
+                    rewriteId: rewrite.id
+                });
+
+                return rewrite;
+            }
         }
-    });
 
-    console.info('[rewrite:saved]', {
-        requestId,
-        articleId,
-        mood,
-        rewriteId: rewrite.id,
-        factCheckOk: factCheck.ok
-    });
-
-    return rewrite;
+        throw error;
+    }
 }

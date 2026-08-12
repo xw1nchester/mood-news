@@ -1,6 +1,6 @@
-import { moodLabels } from './types';
-import { ProtectedFacts } from './extract-protected-facts';
 import { Mood } from '@/generated/prisma/enums';
+import { ProtectedFacts } from './extract-protected-facts';
+import { moodLabels } from './types';
 
 type BuildRewritePromptParams = {
     mood: Mood;

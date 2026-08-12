@@ -1,36 +1,105 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# mood-news
 
-## Getting Started
+Небольшое Next.js-приложение, которое показывает новости из RSS Habr и переписывает их в выбранном настроении через OpenAI-совместимую модель на OpenRouter.
 
-First, run the development server:
+## Системные требования
+
+- Node.js 22
+- PostgreSQL 16
+
+## Как запустить
+
+1. Установить зависимости:
+
+```bash
+npm install
+```
+
+2. Создать `.env` по примеру `.env.example`:
+
+```env
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/mood_news?schema=public
+HABR_RSS_URL=https://habr.com/ru/rss/hubs/popular_science/articles/?fl=ru&limit=10
+OPENROUTER_API_KEY=sk-or-v1-example
+OPENROUTER_MODEL=openai/gpt-4.1-mini
+```
+
+3. Подготовить базу данных:
+
+```bash
+npx prisma migrate deploy
+npx prisma generate
+```
+
+4. Импортировать новости:
+
+```bash
+npm run import:habr
+```
+
+5. Запустить приложение:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+После запуска приложение доступно на `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Откуда берутся новости
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Новости импортируются скриптом `scripts/import-habr-rss.ts` из RSS-ленты Habr. URL берется из `HABR_RSS_URL`; если переменная не задана, используется лента:
 
-## Learn More
+```text
+https://habr.com/ru/rss/hubs/popular_science/articles/?fl=ru&limit=10
+```
 
-To learn more about Next.js, take a look at the following resources:
+Скрипт загружает XML, разбирает RSS через `fast-xml-parser`, очищает HTML-описание через `html-to-text` и сохраняет статьи в PostgreSQL. Повторный импорт не создает дубли: статьи обновляются через `upsert` по уникальному `sourceUrl`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Как устроено хранение данных
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Данные хранятся в PostgreSQL через Prisma.
 
-## Deploy on Vercel
+- `Article` / таблица `articles`: оригинальная новость, заголовок, описание, ссылка на источник и дата публикации.
+- `RewrittenArticle` / таблица `rewritten_articles`: переписанная версия статьи для конкретного настроения.
+- `Mood`: enum с вариантами `NEUTRAL`, `HAPPY`, `SAD`, `IRONIC`, `DRAMATIC`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Для переписанных статей есть уникальная пара `articleId + mood`, поэтому для одной статьи и одного настроения хранится один кешированный результат. При удалении статьи связанные переписанные версии удаляются каскадно.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Как переписывается тон
+
+Пользователь выбирает настроение на странице. Если для статьи и выбранного настроения уже есть запись в базе, приложение сразу возвращает ее. Если записи нет, `POST /api/rewrite` запускает генерацию:
+
+1. исходная статья читается из базы;
+2. из текста извлекаются защищенные факты: числа, даты и цитаты;
+3. строится промпт с правилами, что можно менять только эмоциональную окраску и формулировки;
+4. модель должна вернуть JSON с `rewrittenTitle` и `rewrittenContent`;
+5. результат проверяется и сохраняется в `rewritten_articles`.
+
+## Как проверяется сохранение фактов
+
+Проверка фактов сделана детерминированно, без второго AI-вызова.
+
+Перед генерацией `extractProtectedFacts` регулярными выражениями выделяет из оригинала:
+
+- числа и проценты;
+- даты и годы;
+- прямые цитаты.
+
+После ответа модели `validateRewriteFacts` проверяет, что все эти значения дословно остались в новом заголовке или тексте. Итог сохраняется в полях `factCheckStatus` и `factCheckDetails`: `passed`, если ничего не потеряно, или `failed` со списком отсутствующих фактов.
+
+## Что использовали из AI
+
+В проекте используется пакет `openai`, но клиент настроен на OpenRouter:
+
+```ts
+baseURL: 'https://openrouter.ai/api/v1'
+```
+
+Модель задается переменной `OPENROUTER_MODEL`, ключ доступа - `OPENROUTER_API_KEY`. Сейчас используется Chat Completions API: приложению нужен структурированный JSON-ответ с переписанным заголовком и текстом. AI отвечает только за стилистическое переписывание; импорт, хранение, кеширование и проверка защищенных фактов реализованы обычным кодом.
+
+## Скриншоты
+
+![Главная страница](docs/screenshots/1.png)
+![Генерация статьи](docs/screenshots/2.png)
+![Переписанная статья](docs/screenshots/3.png)
+![Ошибка при генерации статьи](docs/screenshots/4.png)

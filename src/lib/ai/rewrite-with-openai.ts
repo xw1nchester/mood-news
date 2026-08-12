@@ -1,7 +1,7 @@
+import { Mood } from '@/generated/prisma/enums';
+import { extractProtectedFacts } from './extract-protected-facts';
 import { openai } from './openai-client';
 import { buildRewritePrompt } from './rewrite-prompt';
-import { extractProtectedFacts } from './extract-protected-facts';
-import { Mood } from '@/generated/prisma/enums';
 
 type RewriteWithOpenAIParams = {
     mood: Mood;
@@ -10,7 +10,22 @@ type RewriteWithOpenAIParams = {
     requestId?: string;
 };
 
-// try/catch?
+function getModelOutputPreview(outputText: string) {
+    return outputText.slice(0, 1000);
+}
+
+function normalizeModelJsonOutput(outputText: string) {
+    const trimmed = outputText.trim();
+
+    const fencedJsonMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+
+    if (fencedJsonMatch) {
+        return fencedJsonMatch[1].trim();
+    }
+
+    return trimmed;
+}
+
 export async function rewriteWithOpenAI({
     mood,
     title,
@@ -28,7 +43,6 @@ export async function rewriteWithOpenAI({
     });
 
     const completion = await openai.chat.completions.create({
-        // довести до ума
         model: process.env.OPENROUTER_MODEL as string,
         messages: [
             {
@@ -48,6 +62,8 @@ export async function rewriteWithOpenAI({
     if (!outputText) {
         throw new Error('Invalid model output');
     }
+    
+    const normalizedOutputText = normalizeModelJsonOutput(outputText);
 
     console.info('[rewrite:ai-complete]', {
         requestId,
@@ -56,15 +72,72 @@ export async function rewriteWithOpenAI({
         model: process.env.OPENROUTER_MODEL
     });
 
-    const parsed = JSON.parse(outputText) as {
-        rewrittenTitle: string;
-        rewrittenContent: string;
-    };
+    let parsed: unknown;
+
+    try {
+        parsed = JSON.parse(normalizedOutputText);
+    } catch (error) {
+        console.warn('[rewrite:ai-invalid-json]', {
+            requestId,
+            mood,
+            outputLength: outputText.length,
+            outputPreview: getModelOutputPreview(outputText),
+            error
+        });
+
+        throw new Error('Model returned invalid JSON');
+    }
+
+    if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !('rewrittenTitle' in parsed) ||
+        !('rewrittenContent' in parsed)
+    ) {
+        console.warn('[rewrite:ai-invalid-shape]', {
+            requestId,
+            mood,
+            outputLength: outputText.length,
+            outputPreview: getModelOutputPreview(outputText),
+            parsedType: typeof parsed,
+            parsedKeys:
+                parsed && typeof parsed === 'object' ? Object.keys(parsed) : []
+        });
+
+        throw new Error('Model returned invalid rewrite shape');
+    }
+
+    const rewrite = parsed as Record<string, unknown>;
+
+    if (
+        typeof rewrite.rewrittenTitle !== 'string' ||
+        typeof rewrite.rewrittenContent !== 'string' ||
+        rewrite.rewrittenTitle.trim().length === 0 ||
+        rewrite.rewrittenContent.trim().length === 0
+    ) {
+        console.warn('[rewrite:ai-empty-fields]', {
+            requestId,
+            mood,
+            outputLength: outputText.length,
+            outputPreview: getModelOutputPreview(outputText),
+            rewrittenTitleType: typeof rewrite.rewrittenTitle,
+            rewrittenContentType: typeof rewrite.rewrittenContent,
+            rewrittenTitleLength:
+                typeof rewrite.rewrittenTitle === 'string'
+                    ? rewrite.rewrittenTitle.length
+                    : null,
+            rewrittenContentLength:
+                typeof rewrite.rewrittenContent === 'string'
+                    ? rewrite.rewrittenContent.length
+                    : null
+        });
+
+        throw new Error('Model returned empty rewrite fields');
+    }
 
     return {
-        rewrittenTitle: parsed.rewrittenTitle,
-        rewrittenContent: parsed.rewrittenContent,
+        rewrittenTitle: rewrite.rewrittenTitle.trim(),
+        rewrittenContent: rewrite.rewrittenContent.trim(),
         protectedFacts: facts
-        // model: 'gpt-4.1-mini'
     };
 }

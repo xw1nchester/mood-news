@@ -38,11 +38,10 @@ model RewrittenArticle {
   mood                 Mood
   rewrittenTitle       String   @map("rewritten_title")
   rewrittenDescription String   @map("rewritten_description")
+  factCheckStatus      String?  @map("fact_check_status")
+  factCheckDetails     Json?    @map("fact_check_details")
   createdAt            DateTime @default(now()) @map("created_at")
 
-  // model
-  // promptVersion
-  // factCheckStatus
-
+  @@unique([articleId, mood])
   @@map("rewritten_articles")
 }
